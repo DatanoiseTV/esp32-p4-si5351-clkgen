@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Si5351 Clock Generator</title>
+<style>
+:root {
+  --bg: #0f1117; --surface: #1a1d27; --surface2: #242836;
+  --border: #2e3348; --text: #e4e6f0; --text2: #8b90a8;
+  --accent: #6c8cff; --accent2: #4a6ae5; --green: #4caf7d;
+  --red: #e05555; --orange: #e0a050; --radius: 10px;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg); color: var(--text); padding: 16px;
+  max-width: 920px; margin: 0 auto; }
+h1 { font-size: 1.3em; margin-bottom: 4px; }
+.subtitle { color: var(--text2); font-size: 0.82em; margin-bottom: 16px; }
+
+.status-bar { display: flex; gap: 10px; margin-bottom: 12px;
+  padding: 8px 14px; background: var(--surface); border-radius: var(--radius);
+  border: 1px solid var(--border); font-size: 0.8em; flex-wrap: wrap;
+  align-items: center; }
+.status-item { display: flex; align-items: center; gap: 4px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.dot.ok { background: var(--green); } .dot.err { background: var(--red); }
+.dot.off { background: var(--text2); opacity: 0.4; }
+
+.i2c-panel { background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px; margin-bottom: 12px;
+  font-size: 0.82em; }
+.i2c-panel h2 { font-size: 0.9em; margin-bottom: 8px; color: var(--text2);
+  display: flex; align-items: center; gap: 8px; }
+.i2c-devices { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; }
+.i2c-dev { background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 5px; padding: 4px 10px; font-family: monospace; font-size: 0.9em; }
+.i2c-dev.si5351 { border-color: var(--green); color: var(--green); }
+
+.clk-card { background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; margin-bottom: 12px; }
+.clk-header { display: flex; justify-content: space-between;
+  align-items: center; margin-bottom: 12px; }
+.clk-title { font-size: 1.05em; font-weight: 600; }
+.clk-actual { font-size: 0.82em; color: var(--text2); margin-left: 8px; }
+
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+  margin-bottom: 10px; }
+.form-row.triple { grid-template-columns: 1fr 1fr 1fr; }
+.form-group { display: flex; flex-direction: column; gap: 3px; }
+.form-group label { font-size: 0.7em; color: var(--text2);
+  text-transform: uppercase; letter-spacing: 0.5px; }
+input[type="number"], select {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 5px; padding: 7px 10px; color: var(--text);
+  font-size: 0.9em; font-family: inherit; outline: none; }
+input:focus, select:focus { border-color: var(--accent); }
+input.freq-input { font-family: 'SF Mono', 'Fira Code', monospace;
+  font-weight: 500; }
+
+.toggle { position: relative; width: 36px; height: 20px; display: inline-block; }
+.toggle input { opacity: 0; width: 0; height: 0; }
+.toggle .sl { position: absolute; inset: 0; background: var(--surface2);
+  border-radius: 10px; cursor: pointer; transition: 0.2s;
+  border: 1px solid var(--border); }
+.toggle .sl::before { content: ''; position: absolute; height: 14px;
+  width: 14px; left: 2px; bottom: 2px; background: var(--text2);
+  border-radius: 50%; transition: 0.2s; }
+.toggle input:checked + .sl { background: var(--accent); border-color: var(--accent); }
+.toggle input:checked + .sl::before { transform: translateX(16px); background: #fff; }
+
+button { background: var(--accent); color: white; border: none;
+  border-radius: 5px; padding: 7px 16px; cursor: pointer;
+  font-size: 0.85em; font-weight: 500; }
+button:hover { background: var(--accent2); }
+button.sec { background: var(--surface2); color: var(--text2);
+  border: 1px solid var(--border); }
+button.sec:hover { background: var(--border); color: var(--text); }
+
+.presets { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.presets button { font-size: 0.68em; padding: 2px 7px; background: var(--surface2);
+  color: var(--text2); border: 1px solid var(--border); }
+.presets button:hover { color: var(--text); border-color: var(--accent); }
+
+.preset-cats { display: flex; gap: 4px; margin-bottom: 4px; }
+.preset-cats button { font-size: 0.65em; padding: 1px 6px; }
+.preset-cats button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+.info-box { background: var(--surface2); border-radius: 5px; padding: 8px 12px;
+  font-size: 0.75em; color: var(--text2); font-family: monospace;
+  margin-top: 6px; line-height: 1.5; border: 1px solid var(--border); }
+.info-box .v { color: var(--accent); }
+
+.error-ppm { font-size: 0.75em; margin-top: 3px; }
+.error-ppm.good { color: var(--green); }
+.error-ppm.ok { color: var(--orange); }
+.error-ppm.bad { color: var(--red); }
+
+.btn-row { display: flex; gap: 6px; margin-top: 10px; align-items: center; }
+
+.calc-result { margin-top: 6px; padding: 7px 10px; background: var(--surface2);
+  border-radius: 5px; font-size: 0.75em; border: 1px solid var(--border);
+  display: none; }
+.calc-result.visible { display: block; }
+
+.warn { color: var(--orange); font-size: 0.82em; padding: 10px 14px;
+  background: #2a2515; border: 1px solid var(--orange); border-radius: var(--radius);
+  margin-bottom: 12px; }
+
+@media (max-width: 600px) {
+  .form-row, .form-row.triple { grid-template-columns: 1fr; }
+  .status-bar { flex-direction: column; gap: 4px; }
+}
+</style>
+</head>
+<body>
+
+<h1>Si5351 Clock Generator</h1>
+<p class="subtitle">ESP32-P4-NANO &mdash; Web Control Interface</p>
+
+<div id="devWarn"></div>
+
+<div class="status-bar">
+  <div class="status-item"><span class="dot off" id="dotDev"></span><span id="devLbl">--</span></div>
+  <div class="status-item"><span class="dot off" id="dotInit"></span>SYS</div>
+  <div class="status-item"><span class="dot off" id="dotA"></span>PLL A</div>
+  <div class="status-item"><span class="dot off" id="dotB"></span>PLL B</div>
+  <div class="status-item" style="margin-left:auto"><span id="xtalLbl" style="color:var(--accent)">--</span></div>
+</div>
+
+<div class="i2c-panel" style="margin-bottom:12px">
+  <h2>Frequency Counter <span style="font-size:0.75em;color:var(--text2)">(GPIO23, 100ms gate)</span>
+    <button class="sec" style="font-size:0.72em;padding:2px 8px;margin-left:8px" onclick="fcReset()">Reset Stats</button>
+  </h2>
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <div>
+      <div style="display:flex;gap:12px;align-items:baseline;margin:6px 0;flex-wrap:wrap">
+        <div style="font-family:'SF Mono','Fira Code',monospace;font-size:1.6em;font-weight:700;color:var(--accent);letter-spacing:0.02em;font-variant-numeric:tabular-nums" id="fcDisp">-- Hz</div>
+        <div id="fcPpm" style="font-family:'SF Mono','Fira Code',monospace;font-size:1.1em;font-weight:600;color:var(--text2);font-variant-numeric:tabular-nums;min-width:10ch;text-align:right"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:auto auto auto auto;gap:2px 12px;font-size:0.72em;color:var(--text2);font-family:monospace" id="fcStats">
+        <span>Min:</span><span id="fcMin">--</span><span>Max:</span><span id="fcMax">--</span>
+        <span>Avg:</span><span id="fcAvg">--</span><span>P90:</span><span id="fcP90">--</span>
+        <span>Std:</span><span id="fcStd">--</span><span>N:</span><span id="fcN">0</span>
+        <span>Drift:</span><span id="fcDrift">--</span><span>Int:</span><span id="fcDriftI">--</span>
+      </div>
+    </div>
+    <div style="flex:1;min-width:280px;max-width:600px">
+      <canvas id="fcGraph" height="90" style="width:100%;background:var(--surface2);border-radius:5px;border:1px solid var(--border)"></canvas>
+    </div>
+  </div>
+</div>
+
+<div class="i2c-panel" style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+  <div style="flex:1;min-width:200px">
+    <h2>I2C Bus <button class="sec" style="font-size:0.8em;padding:2px 10px" onclick="scanI2C()">Scan</button></h2>
+    <div class="i2c-devices" id="i2cDev"><span style="color:var(--text2)">Click Scan</span></div>
+  </div>
+  <div style="min-width:280px">
+    <h2>Crystal Config</h2>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:4px;flex-wrap:wrap">
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <label style="font-size:0.65em;color:var(--text2);text-transform:uppercase">Frequency</label>
+        <div style="display:flex;gap:4px;align-items:center">
+          <input type="number" id="xtalFreqIn" value="25000000" min="10000000" max="40000000"
+            style="width:110px;background:var(--surface2);border:1px solid var(--border);
+            border-radius:5px;padding:4px 8px;color:var(--text);font-size:0.82em;font-family:monospace">
+          <span style="font-size:0.72em;color:var(--text2)">Hz</span>
+        </div>
+        <div style="display:flex;gap:3px;margin-top:2px">
+          <button class="sec" style="font-size:0.62em;padding:1px 6px" onclick="document.getElementById('xtalFreqIn').value=25000000">25M</button>
+          <button class="sec" style="font-size:0.62em;padding:1px 6px" onclick="document.getElementById('xtalFreqIn').value=27000000">27M</button>
+          <button class="sec" style="font-size:0.62em;padding:1px 6px" onclick="document.getElementById('xtalFreqIn').value=12000000">12M</button>
+          <button class="sec" style="font-size:0.62em;padding:1px 6px" onclick="document.getElementById('xtalFreqIn').value=26000000">26M</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <label style="font-size:0.65em;color:var(--text2);text-transform:uppercase">Load Cap</label>
+        <select id="xtalLoad"
+          style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;
+          padding:4px 8px;color:var(--text);font-size:0.82em">
+          <option value="64">6 pF</option>
+          <option value="128">8 pF</option>
+          <option value="192">10 pF</option>
+        </select>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:2px">
+        <label style="font-size:0.65em;color:var(--text2)">&nbsp;</label>
+        <button onclick="applyXtal()" style="padding:4px 12px;font-size:0.82em">Set</button>
+      </div>
+      <span id="xtalInfo" style="font-size:0.72em;color:var(--green)"></span>
+    </div>
+    <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+      <div style="display:flex;gap:8px;align-items:center">
+        <button onclick="startCal()" id="calBtn" style="padding:4px 12px;font-size:0.82em;background:var(--orange)">Auto-Calibrate</button>
+        <button class="sec" onclick="resetCal()" style="padding:4px 10px;font-size:0.78em">Reset Cal</button>
+        <span style="font-size:0.7em;color:var(--text2)">Wire CLK0 → GPIO23</span>
+      </div>
+      <div id="calStatus" style="font-size:0.72em;color:var(--text2);margin-top:4px;font-family:monospace;display:none"></div>
+      <div id="calProgress" style="height:3px;background:var(--surface2);border-radius:2px;margin-top:4px;overflow:hidden;display:none">
+        <div id="calBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.3s"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<details style="margin-bottom:12px">
+  <summary style="cursor:pointer;font-size:0.82em;color:var(--text2);padding:6px 0">
+    Register Dump (click to expand)</summary>
+  <div class="i2c-panel" style="margin-top:6px">
+    <button class="sec" style="font-size:0.78em;padding:3px 10px;margin-bottom:8px" onclick="readRegs()">Read Registers</button>
+    <pre id="regDump" style="font-size:0.72em;color:var(--text2);font-family:monospace;
+      white-space:pre-wrap;line-height:1.6;max-height:400px;overflow-y:auto">Click "Read Registers" to dump</pre>
+  </div>
+</details>
+
+<div id="clocks"></div>
+
+<script>
+const PRESET_CATS = {
+  'Common': [
+    ['32.768 kHz', 32768], ['1 MHz', 1e6], ['10 MHz', 1e7],
+    ['25 MHz', 25e6], ['27 MHz', 27e6], ['48 MHz', 48e6],
+    ['50 MHz', 50e6], ['100 MHz', 1e8], ['125 MHz', 125e6],
+  ],
+  'I2S': [
+    ['11.2896 MHz', 11289600], ['12.288 MHz', 12288000],
+    ['22.5792 MHz', 22579200], ['24.576 MHz', 24576000],
+    ['16.384 MHz', 16384000], ['8.192 MHz', 8192000],
+    ['6.144 MHz', 6144000], ['3.072 MHz', 3072000],
+    ['2.048 MHz', 2048000], ['1.024 MHz', 1024000],
+    ['256 kHz', 256000], ['384 kHz', 384000],
+  ],
+  'Video': [
+    ['14.318 MHz', 14318180], ['25.175 MHz', 25175000],
+    ['27 MHz', 27e6], ['74.25 MHz', 74250000],
+    ['108 MHz', 108e6], ['148.5 MHz', 148500000],
+    ['65 MHz', 65e6], ['40 MHz', 40e6],
+  ],
+  'Radio': [
+    ['3.579 MHz', 3579545], ['7.023 MHz', 7023000],
+    ['10.7 MHz', 10700000], ['14.2 MHz', 14200000],
+    ['21.05 MHz', 21050000], ['28.5 MHz', 28500000],
+    ['144 MHz', 144e6], ['50 MHz', 50e6],
+  ],
+  'MCU/Bus': [
+    ['133.33 MHz', 133333333], ['120 MHz', 120e6],
+    ['80 MHz', 80e6], ['72 MHz', 72e6], ['48 MHz', 48e6],
+    ['33.33 MHz', 33333333], ['16 MHz', 16e6],
+    ['8 MHz', 8e6], ['4 MHz', 4e6], ['3.6864 MHz', 3686400],
+    ['1.8432 MHz', 1843200], ['32.768 kHz', 32768],
+  ],
+};
+
+let state = null;
+let activeCat = 'Common';
+
+function fmtF(hz) {
+  if (!hz) return '-- Hz';
+  if (hz >= 1e6) return (hz/1e6).toFixed(hz%1e6===0?0:6).replace(/\.?0+$/,'') + ' MHz';
+  if (hz >= 1e3) return (hz/1e3).toFixed(hz%1e3===0?0:3).replace(/\.?0+$/,'') + ' kHz';
+  return hz + ' Hz';
+}
+
+function errCls(p) { p=Math.abs(p); return p<1?'good':p<100?'ok':'bad'; }
+
+function presetBtns(clkId) {
+  let cats = Object.keys(PRESET_CATS);
+  let h = '<div class="preset-cats">';
+  cats.forEach(c => {
+    h += `<button class="sec${c===activeCat?' active':''}" onclick="activeCat='${c}';renderAll()">${c}</button>`;
+  });
+  h += '</div><div class="presets">';
+  PRESET_CATS[activeCat].forEach(([l,hz]) => {
+    h += `<button onclick="document.getElementById('f${clkId}').value=${hz}">${l}</button>`;
+  });
+  return h + '</div>';
+}
+
+function renderAll() {
+  if (!state) return;
+  let d = state;
+
+  document.getElementById('dotDev').className = 'dot '+(d.dev_present?'ok':'err');
+  document.getElementById('devLbl').textContent = d.dev_present?'Si5351':'ABSENT';
+  document.getElementById('dotInit').className = 'dot '+(d.sys_init?'err':'ok');
+  document.getElementById('dotA').className = 'dot '+(d.lol_a?'err':'ok');
+  document.getElementById('dotB').className = 'dot '+(d.lol_b?'err':'ok');
+
+  /* Frequency counter is updated by its own fast poller */
+
+  /* Sync xtal config (only if not focused) */
+  let xlSel = document.getElementById('xtalLoad');
+  if (xlSel && document.activeElement !== xlSel && d.xtal_load) {
+    xlSel.value = d.xtal_load;
+  }
+  let xlFreq = document.getElementById('xtalFreqIn');
+  if (xlFreq && document.activeElement !== xlFreq && d.xtal_freq) {
+    xlFreq.value = d.xtal_freq;
+  }
+  let xlInfo = document.getElementById('xtalInfo');
+  if (xlInfo) xlInfo.textContent = d.xtal_freq ? 'Active: ' + fmtF(d.xtal_freq) : '';
+  document.getElementById('xtalLbl').textContent = d.xtal_freq ? fmtF(d.xtal_freq)+' XTAL' : '--';
+
+  if (!d.dev_present) {
+    document.getElementById('devWarn').innerHTML = '<div class="warn">Si5351 not detected on I2C bus. Check wiring.</div>';
+    ['dotInit','dotA','dotB'].forEach(id => document.getElementById(id).className='dot off');
+  } else {
+    document.getElementById('devWarn').innerHTML = '';
+  }
+
+  let el = document.getElementById('clocks');
+  // Only do full render if clock count changed (first load)
+  if (el.children.length !== d.clocks.length) {
+    el.innerHTML = '';
+    d.clocks.forEach(c => {
+      let card = document.createElement('div');
+      card.className = 'clk-card';
+      card.id = 'card'+c.id;
+      card.innerHTML = buildCard(c);
+      el.appendChild(card);
+    });
+  } else {
+    // Smart update: only update display fields, not inputs
+    d.clocks.forEach(c => updateCard(c));
+  }
+}
+
+function buildCard(c) {
+  let ep = c.freq_hz>0 ? ((c.actual_hz-c.freq_hz)/c.freq_hz*1e6) : 0;
+  return `
+    <div class="clk-header">
+      <div><span class="clk-title">CLK${c.id}</span>
+        <span class="clk-actual" id="act${c.id}">${c.actual_hz>0?fmtF(c.actual_hz):'OFF'}</span></div>
+      <label class="toggle"><input type="checkbox" id="en${c.id}" ${c.enabled?'checked':''}
+        onchange="setClk(${c.id},{enabled:this.checked})"><span class="sl"></span></label>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Frequency (Hz)</label>
+        <input type="number" class="freq-input" id="f${c.id}" value="${c.freq_hz||''}"
+          min="32768" max="160000000" placeholder="e.g. 10000000">
+        <div id="epm${c.id}" class="error-ppm ${c.actual_hz>0?errCls(ep):''}">${c.actual_hz>0?
+          (ep>=0?'+':'')+ep.toFixed(3)+' ppm ('+c.actual_hz+' Hz)':''}</div>
+        ${presetBtns(c.id)}
+      </div>
+      <div class="form-group">
+        <label>PLL Source</label>
+        <select id="pll${c.id}">
+          <option value="A" ${c.pll==='A'?'selected':''}>PLL A</option>
+          <option value="B" ${c.pll==='B'?'selected':''}>PLL B</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row triple">
+      <div class="form-group"><label>Drive</label>
+        <select id="drv${c.id}">
+          <option value="0" ${c.drive_idx===0?'selected':''}>2 mA</option>
+          <option value="1" ${c.drive_idx===1?'selected':''}>4 mA</option>
+          <option value="2" ${c.drive_idx===2?'selected':''}>6 mA</option>
+          <option value="3" ${c.drive_idx===3?'selected':''}>8 mA</option>
+        </select></div>
+      <div class="form-group"><label>Phase (0-127)</label>
+        <input type="number" id="ph${c.id}" value="${c.phase_offset}" min="0" max="127"></div>
+      <div class="form-group"><label>Invert</label>
+        <div style="padding-top:4px"><label class="toggle">
+          <input type="checkbox" id="inv${c.id}" ${c.invert?'checked':''}
+            onchange="setClk(${c.id},{invert:this.checked})"><span class="sl"></span>
+        </label></div></div>
+    </div>
+    <div id="info${c.id}" class="info-box" style="${c.actual_hz>0?'':'display:none'}">
+      ${infoStr(c)}</div>
+    <div class="btn-row">
+      <button onclick="applyClk(${c.id})">Apply</button>
+      <button class="sec" onclick="calcClk(${c.id})">Calculate</button>
+    </div>
+    <div class="calc-result" id="calc${c.id}"></div>`;
+}
+
+function infoStr(c) {
+  if (!c.actual_hz) return '';
+  return `<span class="v">VCO</span> ${fmtF(c.vco_hz)}
+  <span class="v">PLL</span> ${c.pll_mult}
+  <span class="v">MS</span> ${c.ms_div}
+  <span class="v">R</span> /${c.r_div}
+  <span class="v">${c.int_mode?'INT':'FRAC'}</span>`;
+}
+
+function updateCard(c) {
+  let act = document.getElementById('act'+c.id);
+  if (act) act.textContent = c.actual_hz>0 ? fmtF(c.actual_hz) : 'OFF';
+
+  let ep = c.freq_hz>0 ? ((c.actual_hz-c.freq_hz)/c.freq_hz*1e6) : 0;
+  let epm = document.getElementById('epm'+c.id);
+  if (epm && c.actual_hz>0) {
+    epm.className = 'error-ppm '+errCls(ep);
+    epm.textContent = (ep>=0?'+':'')+ep.toFixed(3)+' ppm ('+c.actual_hz+' Hz)';
+  }
+
+  let info = document.getElementById('info'+c.id);
+  if (info) {
+    info.style.display = c.actual_hz>0 ? '' : 'none';
+    info.innerHTML = infoStr(c);
+  }
+}
+
+async function fetchStatus() {
+  try {
+    let r = await fetch('/api/status');
+    state = await r.json();
+    renderAll();
+  } catch(e) { console.error(e); }
+}
+
+async function readRegs() {
+  let el = document.getElementById('regDump');
+  el.textContent = 'Reading...';
+  try {
+    let r = await fetch('/api/regs');
+    let d = await r.json();
+
+    let lines = [];
+    lines.push('=== Si5351 Register Dump ===');
+    lines.push('');
+    lines.push(`Status (0):    ${d.status}`);
+    lines.push(`Out Enable (3): ${d.out_en}  CLK0=${d.clk0_enabled?'ON':'OFF'} CLK1=${d.clk1_enabled?'ON':'OFF'} CLK2=${d.clk2_enabled?'ON':'OFF'}`);
+    lines.push('');
+    lines.push(`CLK0 Ctrl (16): ${d.clk0_ctrl}`);
+    lines.push(`CLK1 Ctrl (17): ${d.clk1_ctrl}`);
+    lines.push(`CLK2 Ctrl (18): ${d.clk2_ctrl}`);
+    lines.push('');
+    lines.push(`PLLA (26-33): ${d.plla_0} ${d.plla_1} ${d.plla_2} ${d.plla_3} ${d.plla_4} ${d.plla_5} ${d.plla_6} ${d.plla_7}`);
+    lines.push(`PLLB (34-41): ${d.pllb_0} ${d.pllb_1} ${d.pllb_2} ${d.pllb_3} ${d.pllb_4} ${d.pllb_5} ${d.pllb_6} ${d.pllb_7}`);
+    lines.push('');
+    lines.push(`MS0  (42-49): ${d.ms0_0} ${d.ms0_1} ${d.ms0_2} ${d.ms0_3} ${d.ms0_4} ${d.ms0_5} ${d.ms0_6} ${d.ms0_7}`);
+    lines.push(`MS1  (50-57): ${d.ms1_0} ${d.ms1_1} ${d.ms1_2} ${d.ms1_3} ${d.ms1_4} ${d.ms1_5} ${d.ms1_6} ${d.ms1_7}`);
+    lines.push(`MS2  (58-65): ${d.ms2_0} ${d.ms2_1} ${d.ms2_2} ${d.ms2_3} ${d.ms2_4} ${d.ms2_5} ${d.ms2_6} ${d.ms2_7}`);
+    lines.push('');
+    lines.push(`XTAL Load (183): ${d.xtal_cl}  -> ${d.xtal_cl_decoded}`);
+    lines.push(`Fanout (187):    ${d.fanout}  MS=${d.fanout_ms?'ON':'OFF'} XO=${d.fanout_xo?'ON':'OFF'} CLKIN=${d.fanout_clkin?'ON':'OFF'}`);
+    lines.push('');
+
+    // Decode PLL A P1/P2/P3
+    let plla_p3 = (parseInt(d.plla_0,16)<<8)|parseInt(d.plla_1,16);
+    let plla_p1 = ((parseInt(d.plla_2,16)&0x03)<<16)|(parseInt(d.plla_3,16)<<8)|parseInt(d.plla_4,16);
+    let plla_p2h = parseInt(d.plla_5,16);
+    let plla_p2 = ((plla_p2h&0x0F)<<16)|(parseInt(d.plla_6,16)<<8)|parseInt(d.plla_7,16);
+    let plla_p3h = ((plla_p2h&0xF0)<<12)|plla_p3;
+    lines.push(`PLLA decoded: P1=${plla_p1} P2=${plla_p2} P3=${plla_p3}  (a=${(plla_p1+512)/128})`);
+
+    // Decode MS0
+    let ms0_p3 = (parseInt(d.ms0_0,16)<<8)|parseInt(d.ms0_1,16);
+    let ms0_r2 = parseInt(d.ms0_2,16);
+    let ms0_p1 = ((ms0_r2&0x03)<<16)|(parseInt(d.ms0_3,16)<<8)|parseInt(d.ms0_4,16);
+    let ms0_p2h = parseInt(d.ms0_5,16);
+    let ms0_p2 = ((ms0_p2h&0x0F)<<16)|(parseInt(d.ms0_6,16)<<8)|parseInt(d.ms0_7,16);
+    let ms0_rdiv = (ms0_r2>>4)&0x07;
+    let ms0_db4 = (ms0_r2>>2)&0x03;
+    lines.push(`MS0 decoded:  P1=${ms0_p1} P2=${ms0_p2} P3=${ms0_p3} R=/${1<<ms0_rdiv} DIV4=${ms0_db4}  (a=${(ms0_p1+512)/128})`);
+
+    // Decode MS1
+    let ms1_p3 = (parseInt(d.ms1_0,16)<<8)|parseInt(d.ms1_1,16);
+    let ms1_r2 = parseInt(d.ms1_2,16);
+    let ms1_p1 = ((ms1_r2&0x03)<<16)|(parseInt(d.ms1_3,16)<<8)|parseInt(d.ms1_4,16);
+    let ms1_p2h = parseInt(d.ms1_5,16);
+    let ms1_p2 = ((ms1_p2h&0x0F)<<16)|(parseInt(d.ms1_6,16)<<8)|parseInt(d.ms1_7,16);
+    let ms1_rdiv = (ms1_r2>>4)&0x07;
+    let ms1_db4 = (ms1_r2>>2)&0x03;
+    lines.push(`MS1 decoded:  P1=${ms1_p1} P2=${ms1_p2} P3=${ms1_p3} R=/${1<<ms1_rdiv} DIV4=${ms1_db4}  (a=${(ms1_p1+512)/128})`);
+
+    el.textContent = lines.join('\n');
+  } catch(e) {
+    el.textContent = 'Error: ' + e.message;
+  }
+}
+
+async function applyXtal() {
+  let freq = parseInt(document.getElementById('xtalFreqIn').value);
+  let load = parseInt(document.getElementById('xtalLoad').value);
+  if (!freq || freq < 10000000 || freq > 40000000) {
+    alert('Crystal frequency must be 10-40 MHz'); return;
+  }
+  try {
+    let r = await fetch('/api/xtal', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({freq: freq, load: load})});
+    state = await r.json();
+    document.getElementById('clocks').innerHTML = '';
+    renderAll();
+  } catch(e) { console.error(e); }
+}
+
+async function scanI2C() {
+  let el = document.getElementById('i2cDev');
+  el.innerHTML = '<span style="color:var(--text2)">Scanning...</span>';
+  try {
+    let r = await fetch('/api/i2c_scan');
+    let d = await r.json();
+    if (d.count===0) { el.innerHTML='<span style="color:var(--red)">No devices found</span>'; return; }
+    el.innerHTML = '';
+    d.devices.forEach(dev => {
+      let e = document.createElement('span');
+      let si = dev.addr_num===0x60||dev.addr_num===0x61;
+      e.className = 'i2c-dev'+(si?' si5351':'');
+      e.textContent = dev.addr+' '+dev.name;
+      el.appendChild(e);
+    });
+  } catch(e) { el.innerHTML='<span style="color:var(--red)">Failed</span>'; }
+}
+
+async function setClk(id, params) {
+  params.clk = id;
+  try {
+    let r = await fetch('/api/clk', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify(params)});
+    state = await r.json();
+    // Full re-render to pick up new values after apply
+    document.getElementById('clocks').innerHTML = '';
+    renderAll();
+  } catch(e) { console.error(e); }
+}
+
+async function applyClk(id) {
+  let freq = parseInt(document.getElementById('f'+id).value);
+  if (!freq||freq<32768||freq>160000000) { alert('32,768 Hz - 160,000,000 Hz'); return; }
+  await setClk(id, {
+    freq_hz: freq,
+    pll: document.getElementById('pll'+id).value,
+    drive: parseInt(document.getElementById('drv'+id).value),
+    phase: parseInt(document.getElementById('ph'+id).value)||0,
+    enabled: true
+  });
+}
+
+async function calcClk(id) {
+  let freq = parseInt(document.getElementById('f'+id).value);
+  if (!freq||freq<32768||freq>160000000) { alert('32,768 Hz - 160,000,000 Hz'); return; }
+  try {
+    let r = await fetch('/api/calc', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({freq_hz:freq, pll:document.getElementById('pll'+id).value})});
+    let d = await r.json();
+    let el = document.getElementById('calc'+id);
+    el.className = 'calc-result visible';
+    let ec = errCls(d.error_ppm);
+    el.innerHTML = `<b>Preview</b> (not applied) &mdash;
+      Actual: <b>${fmtF(d.actual_hz)}</b>
+      Error: <span style="color:var(--${ec==='good'?'green':ec==='ok'?'orange':'red'})">${d.error_ppm>=0?'+':''}${d.error_ppm.toFixed(3)} ppm</span>
+      VCO: ${fmtF(d.vco_hz)} PLL: ${d.pll_mult} MS: ${d.ms_div} R:/${d.r_div} ${d.int_mode?'INT':'FRAC'}`;
+  } catch(e) { console.error(e); }
+}
+
+fetchStatus();
+scanI2C();
+setInterval(fetchStatus, 5000);
+
+/* ================================================================ */
+/*  Crystal Auto-Calibration                                         */
+/* ================================================================ */
+
+let calPolling = false;
+
+async function resetCal() {
+  try {
+    await fetch('/api/calibrate', {method:'DELETE'});
+    fetchStatus();
+  } catch(e) { alert('Error: '+e.message); }
+}
+
+async function startCal() {
+  if (calPolling) { alert('Already running'); return; }
+
+  try {
+    let r = await fetch('/api/calibrate', {method:'POST'});
+    let d = await r.json();
+    if (!d.ok) { alert('Failed to start calibration'); return; }
+
+    document.getElementById('calBtn').disabled = true;
+    document.getElementById('calBtn').textContent = 'Calibrating...';
+    document.getElementById('calStatus').style.display = '';
+    document.getElementById('calProgress').style.display = '';
+    calPolling = true;
+    pollCal();
+  } catch(e) { alert('Error: ' + e.message); }
+}
+
+async function pollCal() {
+  if (!calPolling) return;
+  try {
+    let r = await fetch('/api/calibrate');
+    let d = await r.json();
+
+    document.getElementById('calStatus').textContent = d.msg;
+    if (d.total_steps > 0) {
+      document.getElementById('calBar').style.width = (d.step / d.total_steps * 100) + '%';
+    }
+
+    if (d.state === 'done') {
+      calPolling = false;
+      document.getElementById('calBtn').disabled = false;
+      document.getElementById('calBtn').textContent = 'Auto-Calibrate';
+      document.getElementById('calBar').style.width = '100%';
+      document.getElementById('calBar').style.background = 'var(--green)';
+      document.getElementById('calStatus').style.color = 'var(--green)';
+      fetchStatus();  /* refresh to pick up new xtal freq */
+      return;
+    } else if (d.state === 'error') {
+      calPolling = false;
+      document.getElementById('calBtn').disabled = false;
+      document.getElementById('calBtn').textContent = 'Auto-Calibrate';
+      document.getElementById('calBar').style.background = 'var(--red)';
+      document.getElementById('calStatus').style.color = 'var(--red)';
+      return;
+    }
+  } catch(e) { /* retry */ }
+
+  setTimeout(pollCal, 500);
+}
+
+/* ================================================================ */
+/*  Frequency Counter — fast polling, stats, graph                   */
+/* ================================================================ */
+
+const FC_HISTORY_MAX = 300;
+let fcHistory = [];
+let fcAllReadings = [];
+let fcLastTarget = 0;
+
+function fmtHz(hz) {
+  if (hz === 0) return '000.000000 MHz';
+  let mhz = hz / 1e6;
+  let [int, frac] = mhz.toFixed(6).split('.');
+  return int.padStart(3, '0') + '.' + frac + ' MHz';
+}
+
+function fcReset() {
+  fcHistory = [];
+  fcAllReadings = [];
+  document.getElementById('fcMin').textContent = '--';
+  document.getElementById('fcMax').textContent = '--';
+  document.getElementById('fcAvg').textContent = '--';
+  document.getElementById('fcP90').textContent = '--';
+  document.getElementById('fcStd').textContent = '--';
+  document.getElementById('fcN').textContent = '0';
+}
+
+function fcUpdateStats() {
+  if (fcAllReadings.length === 0) return;
+
+  let sorted = [...fcAllReadings].sort((a,b) => a - b);
+  let n = sorted.length;
+  let min = sorted[0];
+  let max = sorted[n-1];
+  let sum = sorted.reduce((a,b) => a+b, 0);
+  let avg = sum / n;
+  let p90 = sorted[Math.floor(n * 0.9)];
+  let variance = sorted.reduce((a,v) => a + (v - avg) ** 2, 0) / n;
+  let std = Math.sqrt(variance);
+
+  document.getElementById('fcMin').textContent = fmtHz(min);
+  document.getElementById('fcMax').textContent = fmtHz(max);
+  document.getElementById('fcAvg').textContent = fmtHz(avg);
+  document.getElementById('fcP90').textContent = fmtHz(p90);
+  document.getElementById('fcStd').textContent = std < 1 ? std.toFixed(3)+' Hz' :
+    std < 1000 ? std.toFixed(1)+' Hz' : fmtHz(std);
+  document.getElementById('fcN').textContent = n;
+}
+
+function fcDrawGraph() {
+  let canvas = document.getElementById('fcGraph');
+  if (!canvas || fcHistory.length < 2) return;
+
+  let ctx = canvas.getContext('2d');
+  let W = canvas.width = canvas.offsetWidth * (window.devicePixelRatio || 1);
+  let H = canvas.height = 90 * (window.devicePixelRatio || 1);
+  ctx.scale(window.devicePixelRatio || 1, window.devicePixelRatio || 1);
+  let w = canvas.offsetWidth, h = 90;
+
+  ctx.clearRect(0, 0, w, h);
+
+  let data = fcHistory;
+  let min = Math.min(...data);
+  let max = Math.max(...data);
+  let range = max - min;
+  if (range < 1) range = 1;
+  let margin = range * 0.1;
+  min -= margin; max += margin; range = max - min;
+
+  /* Grid lines */
+  ctx.strokeStyle = '#2e3348';
+  ctx.lineWidth = 0.5;
+  for (let i = 0; i <= 4; i++) {
+    let y = h - (i/4) * h;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+
+  /* Data line */
+  ctx.strokeStyle = '#6c8cff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < data.length; i++) {
+    let x = (i / (data.length - 1)) * w;
+    let y = h - ((data[i] - min) / range) * h;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  /* Fill under line */
+  ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
+  ctx.fillStyle = 'rgba(108,140,255,0.08)';
+  ctx.fill();
+
+  /* Y-axis labels */
+  ctx.fillStyle = '#8b90a8';
+  ctx.font = '9px monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText(fmtHz(max - margin), 3, 10);
+  ctx.fillText(fmtHz(min + margin), 3, h - 3);
+}
+
+let fcPollActive = true;
+
+async function fcPoll() {
+  if (!fcPollActive) return;
+  try {
+    let r = await fetch('/api/status');
+    let d = await r.json();
+
+    let hz = d.freq_counter_hz || 0;
+    let mhz = d.freq_counter_mhz || 0;
+    let precise = hz + mhz / 1000;
+
+    let el = document.getElementById('fcDisp');
+    let ppmEl = document.getElementById('fcPpm');
+    if (hz === 0 && mhz === 0) {
+      el.textContent = 'No signal';
+      el.style.color = 'var(--text2)';
+      ppmEl.textContent = '';
+    } else {
+      el.textContent = fmtHz(precise);
+      el.style.color = 'var(--accent)';
+
+      /* PPM vs target frequency */
+      let target = (d.clocks && d.clocks[0]) ? d.clocks[0].freq_hz : 0;
+      if (target > 0) {
+        let ppm = (precise - target) / target * 1e6;
+        let absPpm = Math.abs(ppm);
+        let ppmStr = (ppm >= 0 ? '+' : '') + ppm.toFixed(1);
+        ppmEl.textContent = ppmStr.padStart(7) + ' ppm';
+        ppmEl.style.color = absPpm < 2 ? 'var(--green)' : absPpm < 20 ? 'var(--orange)' : 'var(--red)';
+      } else {
+        ppmEl.textContent = '';
+      }
+    }
+
+    if (hz > 0) {
+      fcHistory.push(precise);
+      fcAllReadings.push(precise);
+      if (fcHistory.length > FC_HISTORY_MAX) fcHistory.shift();
+      if (fcAllReadings.length > 10000) fcAllReadings = fcAllReadings.slice(-5000);
+
+      fcUpdateStats();
+      fcDrawGraph();
+    }
+
+    /* Drift comp display */
+    let dcEl = document.getElementById('fcDrift');
+    let dcIEl = document.getElementById('fcDriftI');
+    if (dcEl && d.drift_active) {
+      dcEl.textContent = (d.drift_ppb >= 0 ? '+' : '') + d.drift_ppb.toFixed(1) + ' ppb';
+      dcEl.style.color = 'var(--green)';
+      dcIEl.textContent = d.drift_integrator.toFixed(1);
+    } else if (dcEl) {
+      dcEl.textContent = 'off';
+      dcEl.style.color = 'var(--text2)';
+      dcIEl.textContent = '--';
+    }
+
+    /* Auto-reset stats if target freq changed */
+    if (d.clocks && d.clocks[0]) {
+      let t = d.clocks[0].freq_hz;
+      if (fcLastTarget && t !== fcLastTarget) fcReset();
+      fcLastTarget = t;
+    }
+  } catch(e) { /* silent */ }
+
+  setTimeout(fcPoll, 200);
+}
+
+fcPoll();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+build/
+sdkconfig
+sdkconfig.old
+.vscode/
+.claude/
+managed_components/
+dependencies.lock
